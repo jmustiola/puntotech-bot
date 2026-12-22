@@ -1,9 +1,11 @@
+from collections import deque
 from io import BytesIO
 import os
 import time
 import httpx
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.constants import ChatType
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -24,6 +26,7 @@ _event_cache = {"text": "", "ts": 0.0}
 BUTTON_LABEL = "Participar en el sorteo"
 COOLDOWN_SECONDS = 300
 _card_cooldowns: dict[int, float] = {}
+_seen_updates: deque[int] = deque(maxlen=200)
 
 
 async def get_event_text() -> str:
@@ -170,7 +173,30 @@ def make_welcome_card(alias: str, avatar_bytes: bytes | None) -> BytesIO:
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message or not update.effective_user:
+    if not update.message or not update.effective_user or not update.effective_chat:
+        return
+
+    if update.update_id in _seen_updates:
+        return
+    _seen_updates.append(update.update_id)
+
+    if context.args and context.args[0] == "sorteo":
+        text = await get_event_text()
+        if not text:
+            await update.message.reply_text("No hay un sorteo activo por ahora.")
+            return
+
+        if update.effective_chat.type == ChatType.PRIVATE:
+            await update.message.reply_text(text)
+        else:
+            bot_url = f"https://t.me/{context.bot.username}?start=sorteo"
+            markup = InlineKeyboardMarkup(
+                [[InlineKeyboardButton(BUTTON_LABEL, url=bot_url)]]
+            )
+            await update.message.reply_text(
+                "Te muestro los detalles del sorteo por privado para no saturar el grupo.",
+                reply_markup=markup,
+            )
         return
 
     user = update.effective_user
@@ -195,9 +221,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     _card_cooldowns[user.id] = now
 
     event_text = await get_event_text()
+    bot_url = f"https://t.me/{context.bot.username}?start=sorteo"
     markup = (
         InlineKeyboardMarkup(
-            [[InlineKeyboardButton(BUTTON_LABEL, callback_data="show_event")]]
+            [[InlineKeyboardButton(BUTTON_LABEL, url=bot_url)]]
         )
         if event_text
         else None
@@ -221,25 +248,46 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def sorteo(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not update.message:
+    if not update.message or not update.effective_chat:
         return
 
+    if update.update_id in _seen_updates:
+        return
+    _seen_updates.append(update.update_id)
+
     text = await get_event_text()
-    if text:
-        await update.message.reply_text(text)
-    else:
+    if not text:
         await update.message.reply_text("No hay un sorteo activo por ahora.")
+        return
+
+    if update.effective_chat.type != ChatType.PRIVATE:
+        bot_url = f"https://t.me/{context.bot.username}?start=sorteo"
+        markup = InlineKeyboardMarkup(
+            [[InlineKeyboardButton(BUTTON_LABEL, url=bot_url)]]
+        )
+        await update.message.reply_text(
+            "Te muestro los detalles del sorteo por privado para no saturar el grupo.",
+            reply_markup=markup,
+        )
+        return
+
+    await update.message.reply_text(text)
 
 
 async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not update.message:
         return
 
+    if update.update_id in _seen_updates:
+        return
+    _seen_updates.append(update.update_id)
+
     event_text = await get_event_text()
     markup = None
     if event_text:
+        bot_url = f"https://t.me/{context.bot.username}?start=sorteo"
         markup = InlineKeyboardMarkup(
-            [[InlineKeyboardButton(BUTTON_LABEL, callback_data="show_event")]]
+            [[InlineKeyboardButton(BUTTON_LABEL, url=bot_url)]]
         )
 
     for member in update.message.new_chat_members:
@@ -268,15 +316,13 @@ async def show_event(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not query:
         return
 
-    await query.answer()
-    if not isinstance(query.message, Message):
+    if update.update_id in _seen_updates:
+        await query.answer()
         return
+    _seen_updates.append(update.update_id)
 
-    text = await get_event_text()
-    if text:
-        await query.message.reply_text(text)
-    else:
-        await query.message.reply_text("No hay eventos activos por ahora.")
+    bot_url = f"https://t.me/{context.bot.username}?start=sorteo"
+    await query.answer(url=bot_url)
 
 
 def main():
@@ -289,7 +335,7 @@ def main():
 
     if WEBHOOK_URL:
         endpoint = f"{WEBHOOK_URL.rstrip('/')}/webhook"
-        print(f"Bot corriendo en webhook: {endpoint}")
+        print(f"Bot corriendo en webhook: {endpoint}", flush=True)
         app.run_webhook(
             listen="0.0.0.0",
             port=PORT,
@@ -298,7 +344,7 @@ def main():
             secret_token=WEBHOOK_SECRET or None,
         )
     else:
-        print("Bot corriendo en polling...")
+        print("Bot corriendo en polling...", flush=True)
         app.run_polling()
 
 
