@@ -14,12 +14,15 @@ from telegram.ext import (
 )
 
 TOKEN = os.environ["BOT_TOKEN"]
+PORT = int(os.environ.get("PORT", "8080"))
+WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "").strip()
+WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET", "").strip()
 
 GIST_URL = os.environ.get("EVENT_GIST_URL", "")
 _event_cache = {"text": "", "ts": 0.0}
 
 BUTTON_LABEL = "Participar en el sorteo"
-COOLDOWN_SECONDS = 300  # 5 minutos por usuario
+COOLDOWN_SECONDS = 300
 _card_cooldowns: dict[int, float] = {}
 
 
@@ -28,7 +31,7 @@ async def get_event_text() -> str:
         return ""
 
     now = time.monotonic()
-    if now - _event_cache["ts"] < 120:  # caché de 2 minutos
+    if now - _event_cache["ts"] < 120:
         return _event_cache["text"]
 
     try:
@@ -106,7 +109,11 @@ def make_welcome_card(alias: str, avatar_bytes: bytes | None) -> BytesIO:
         draw_av = ImageDraw.Draw(avatar)
         inicial = alias.lstrip("@")[:1].upper() or "?"
         draw_av.text(
-            (size // 2, size // 2), inicial, fill="#00d9ff", font=load_font(82), anchor="mm"
+            (size // 2, size // 2),
+            inicial,
+            fill="#00d9ff",
+            font=load_font(82),
+            anchor="mm",
         )
 
     mask = Image.new("L", (size, size), 0)
@@ -143,7 +150,11 @@ def make_welcome_card(alias: str, avatar_bytes: bytes | None) -> BytesIO:
     start_x = cx - (w_slash + w_label) / 2
     draw.text((start_x, box_y1 + 30), slash, fill="#2de04e", font=welcome_font, anchor="lm")
     draw.text(
-        (start_x + w_slash, box_y1 + 30), label, fill="#9eeeff", font=welcome_font, anchor="lm"
+        (start_x + w_slash, box_y1 + 30),
+        label,
+        fill="#9eeeff",
+        font=welcome_font,
+        anchor="lm",
     )
 
     user_font = load_font(36)
@@ -252,7 +263,6 @@ async def welcome(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
-
 async def show_event(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if not query:
@@ -277,8 +287,19 @@ def main():
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcome))
     app.add_handler(CallbackQueryHandler(show_event, pattern="^show_event$"))
 
-    print("Bot corriendo...")
-    app.run_polling()
+    if WEBHOOK_URL:
+        endpoint = f"{WEBHOOK_URL.rstrip('/')}/webhook"
+        print(f"Bot corriendo en webhook: {endpoint}")
+        app.run_webhook(
+            listen="0.0.0.0",
+            port=PORT,
+            url_path="webhook",
+            webhook_url=endpoint,
+            secret_token=WEBHOOK_SECRET or None,
+        )
+    else:
+        print("Bot corriendo en polling...")
+        app.run_polling()
 
 
 if __name__ == "__main__":
