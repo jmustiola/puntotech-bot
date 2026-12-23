@@ -1,10 +1,11 @@
 [project]
 name = "bot-puntotech"
 version = "0.1.0"
-description = "Add your description here"
+description = "Bot de Telegram para la comunidad PuntoTech"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "httpx>=0.28.1",
     "pillow>=13.0.0",
-    "python-telegram-bot[webhooks]>=22.8",
+    "python-telegram-bot>=22.8",
 ]

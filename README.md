@@ -17,7 +17,10 @@ Bot de Telegram para la comunidad PuntoTech. Genera tarjetas de bienvenida con l
 
 ## Archivos necesarios
 
-* `bot.py`: lógica principal del bot.
+* `main.py`: punto de entrada del bot (modo polling).
+* `handlers.py`: comandos (`/start`, `/sorteo`), bienvenidas y manejo de errores.
+* `utils.py`: consulta cacheada del Gist, descarga de avatar y generación de tarjetas.
+* `logger.py`: configuración de logging.
 * `bg.png`: marco base de la tarjeta.
 * `JetBrainsMono-Bold.ttf`: fuente de la tarjeta.
 * `requirements.txt`: dependencias de Python.
@@ -38,4 +41,4 @@ python main.py
 
 ## Despliegue
 
-El bot corre en modo polling con `python main.py`. Configura `BOT_TOKEN` y `EVENT_GIST_URL` en el panel del hosting y verifica que `bg.png` y `JetBrainsMono-Bold.ttf` estén subidos al repositorio.
+El bot corre en modo polling con `python main.py` (o con `docker compose up --build -d`). Configura `BOT_TOKEN` y `EVENT_GIST_URL` en `.env` o en el panel del hosting y verifica que `bg.png` y `JetBrainsMono-Bold.ttf` estén presentes.
