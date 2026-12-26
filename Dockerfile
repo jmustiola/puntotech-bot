@@ -10,10 +10,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py utils.py handlers.py logger.py bg.png JetBrainsMono-Bold.ttf ./
+COPY main.py bg.png JetBrainsMono-Bold.ttf ./
+COPY bot ./bot
 
 RUN chmod 0555 /app \
-    && chmod 0444 /app/main.py /app/utils.py /app/handlers.py /app/logger.py /app/bg.png /app/JetBrainsMono-Bold.ttf \
+    && find /app/bot -type d -exec chmod 0555 {} + \
+    && find /app/bot -type f -exec chmod 0444 {} + \
+    && chmod 0444 /app/main.py /app/bg.png /app/JetBrainsMono-Bold.ttf \
     && groupadd --system app \
     && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
 

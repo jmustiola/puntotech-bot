@@ -1,40 +1,43 @@
-import asyncio
 from functools import lru_cache
 from io import BytesIO
-from pathlib import Path
+import json
 import time
+from typing import Any
 from urllib.parse import urlparse
+
 import httpx
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from telegram import Bot
 from telegram.error import TelegramError
-from logger import logger
 
-Image.MAX_IMAGE_PIXELS = 16_000_000
+from bot import my_cache
+from bot.logger import logger
+from bot.settings import (
+    AVATAR_SIZE,
+    AVATAR_X,
+    AVATAR_Y,
+    BG_PATH,
+    BOX_W,
+    BOX_X1,
+    BOX_X2,
+    BOX_Y1,
+    BOX_Y2,
+    CACHE_TTL_SECONDS,
+    CARD_CX,
+    CARD_HEIGHT,
+    CARD_WIDTH,
+    ERROR_CACHE_TTL_SECONDS,
+    FONT_PATH,
+    MAX_AVATAR_BYTES,
+    MAX_EVENT_BYTES,
+    MAX_IMAGE_PIXELS,
+)
 
-BASE_DIR = Path(__file__).resolve().parent
-BG_PATH = BASE_DIR / "bg.png"
-FONT_PATH = BASE_DIR / "JetBrainsMono-Bold.ttf"
-
-CACHE_TTL_SECONDS = 120.0
-ERROR_CACHE_TTL_SECONDS = 15.0
-
-CARD_WIDTH = 1024
-CARD_HEIGHT = 1024
-CARD_CX = CARD_WIDTH // 2
-AVATAR_SIZE = 186
-AVATAR_Y = 602
-AVATAR_X = CARD_CX - (AVATAR_SIZE // 2)
-BOX_W = 480
-BOX_H = 108
-BOX_X1, BOX_X2 = CARD_CX - BOX_W // 2, CARD_CX + BOX_W // 2
-BOX_Y1, BOX_Y2 = AVATAR_Y + AVATAR_SIZE + 30, AVATAR_Y + AVATAR_SIZE + 30 + BOX_H
-
-_event_cache: dict[str, tuple[str, float]] = {}
-_event_cache_lock = asyncio.Lock()
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
 async def fetch_avatar(
-    bot, user_id: int, max_avatar_bytes: int = 2 * 1024 * 1024
+    bot: Bot, user_id: int, max_avatar_bytes: int = MAX_AVATAR_BYTES
 ) -> bytes | None:
     try:
         photos = await bot.get_user_profile_photos(user_id, limit=1)
@@ -54,8 +57,58 @@ async def fetch_avatar(
         return None
 
 
-async def get_event_text(
-    url: str | None, max_event_bytes: int = 64 * 1024
+def _is_valid_https_url(url: object) -> bool:
+    if not isinstance(url, str):
+        return False
+    parsed = urlparse(url.strip())
+    return parsed.scheme == "https" and bool(parsed.netloc)
+
+
+async def get_repos(url: str | None) -> list[dict[str, Any]]:
+    data = await fetch_json_cache("repos", url, expected_type=list)
+    if not data:
+        return []
+
+    repos: list[dict[str, Any]] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        repo_url = item.get("url")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if not _is_valid_https_url(repo_url):
+            logger.warning("Repo %r omitido por URL invalida: %r", name, repo_url)
+            continue
+
+        repo_url = str(repo_url)
+        raw_desc = item.get("description")
+        description = raw_desc.strip() if isinstance(raw_desc, str) else ""
+
+        raw_tags = item.get("tags")
+        tags = (
+            [t.strip() for t in raw_tags if isinstance(t, str) and t.strip()]
+            if isinstance(raw_tags, list)
+            else []
+        )
+
+        repos.append(
+            {
+                "name": name.strip(),
+                "url": repo_url.strip(),
+                "description": description,
+                "tags": tags,
+            }
+        )
+    return repos
+    
+ 
+async def fetch_text_cache(
+    topic: str,
+    url: str | None,
+    ttl: float = CACHE_TTL_SECONDS,
+    max_bytes: int = MAX_EVENT_BYTES,
+    error_ttl: float = ERROR_CACHE_TTL_SECONDS,
 ) -> str:
     if not url:
         return ""
@@ -64,14 +117,15 @@ async def get_event_text(
     if parsed.scheme != "https" or not parsed.netloc:
         return ""
 
+    cache_key = f"{topic}:{url}"
     now = time.monotonic()
-    cached = _event_cache.get(url)
+    cached = my_cache.get_text_cache(cache_key)
     if cached is not None and now < cached[1]:
         return cached[0]
 
-    async with _event_cache_lock:
+    async with my_cache.get_text_cache_lock(cache_key):
         now = time.monotonic()
-        cached = _event_cache.get(url)
+        cached = my_cache.get_text_cache(cache_key)
         if cached is not None and now < cached[1]:
             return cached[0]
 
@@ -84,27 +138,82 @@ async def get_event_text(
                     total = 0
                     async for chunk in resp.aiter_bytes():
                         total += len(chunk)
-                        if total > max_event_bytes:
+                        if total > max_bytes:
                             logger.warning(
-                                "Gist excede el limite de %d bytes", max_event_bytes
+                                "Recurso %s excede el limite de %d bytes",
+                                topic,
+                                max_bytes,
                             )
-                            _event_cache[url] = (
+                            my_cache.set_text_cache(
+                                cache_key,
                                 prev_text,
-                                time.monotonic() + ERROR_CACHE_TTL_SECONDS,
+                                time.monotonic() + error_ttl,
                             )
                             return prev_text
                         chunks.append(chunk)
             text = b"".join(chunks).decode("utf-8", errors="replace").strip()
         except httpx.HTTPError as e:
-            logger.warning("Error consultando el Gist: %s", e)
-            _event_cache[url] = (
+            logger.warning("Error consultando recurso %s: %s", topic, e)
+            my_cache.set_text_cache(
+                cache_key,
                 prev_text,
-                time.monotonic() + ERROR_CACHE_TTL_SECONDS,
+                time.monotonic() + error_ttl,
             )
             return prev_text
 
-        _event_cache[url] = (text, time.monotonic() + CACHE_TTL_SECONDS)
+        my_cache.set_text_cache(cache_key, text, time.monotonic() + ttl)
         return text
+
+
+def parse_json_text(text: str, *, source: str = "json") -> Any | None:
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        logger.warning("JSON invalido en %s: %s", source, e)
+        return None
+
+
+async def fetch_json_cache(
+    topic: str,
+    url: str | None,
+    ttl: float = CACHE_TTL_SECONDS,
+    max_bytes: int = MAX_EVENT_BYTES,
+    error_ttl: float = ERROR_CACHE_TTL_SECONDS,
+    expected_type: type | tuple[type, ...] | None = None,
+) -> Any | None:
+    raw = await fetch_text_cache(
+        topic=topic,
+        url=url,
+        ttl=ttl,
+        max_bytes=max_bytes,
+        error_ttl=error_ttl,
+    )
+    data = parse_json_text(raw, source=topic)
+    if data is None:
+        return None
+    if expected_type is not None and not isinstance(data, expected_type):
+        logger.warning(
+            "JSON de %s no coincide con el tipo esperado (%s, recibido %s)",
+            topic,
+            expected_type,
+            type(data).__name__,
+        )
+        return None
+    return data
+
+
+async def get_event_text(
+    url: str | None, max_event_bytes: int = MAX_EVENT_BYTES
+) -> str:
+    return await fetch_text_cache(
+        topic="event",
+        url=url,
+        ttl=CACHE_TTL_SECONDS,
+        max_bytes=max_event_bytes,
+        error_ttl=ERROR_CACHE_TTL_SECONDS,
+    )
 
 
 def short_text(draw: ImageDraw.ImageDraw, text: str, font, max_width: int) -> str:

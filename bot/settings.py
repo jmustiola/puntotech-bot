@@ -1,0 +1,33 @@
+import os
+from pathlib import Path
+
+MAX_EVENT_BYTES = 64 * 1024
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
+MAX_IMAGE_PIXELS = 16_000_000
+TELEGRAM_MAX_MESSAGE_LEN = 4096
+
+GIST_URL = os.environ.get("EVENT_GIST_URL", "").strip()
+REPOS_URL = os.environ.get("REPOS_JSON_URL", "").strip()
+TG_BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+
+BUTTON_LABEL = "Participar en el sorteo"
+COOLDOWN_SECONDS = 300
+CONTRIBUTE_COOLDOWN_SECONDS = 60
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+BG_PATH = BASE_DIR / "bg.png"
+FONT_PATH = BASE_DIR / "JetBrainsMono-Bold.ttf"
+
+CACHE_TTL_SECONDS = 120.0
+ERROR_CACHE_TTL_SECONDS = 15.0
+
+CARD_WIDTH = 1024
+CARD_HEIGHT = 1024
+CARD_CX = CARD_WIDTH // 2
+AVATAR_SIZE = 186
+AVATAR_Y = 602
+AVATAR_X = CARD_CX - (AVATAR_SIZE // 2)
+BOX_W = 480
+BOX_H = 108
+BOX_X1, BOX_X2 = CARD_CX - BOX_W // 2, CARD_CX + BOX_W // 2
+BOX_Y1, BOX_Y2 = AVATAR_Y + AVATAR_SIZE + 30, AVATAR_Y + AVATAR_SIZE + 30 + BOX_H

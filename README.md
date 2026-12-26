@@ -14,13 +14,16 @@ Bot de Telegram para la comunidad PuntoTech. Genera tarjetas de bienvenida con l
 
 * `/start`: envía la tarjeta de bienvenida del usuario con el botón del sorteo.
 * `/sorteo`: muestra directamente el texto del sorteo o evento activo.
+* `/contribute`: muestra la lista y botones de repositorios disponibles para contribuir.
 
 ## Archivos necesarios
 
 * `main.py`: punto de entrada del bot (modo polling).
-* `handlers.py`: comandos (`/start`, `/sorteo`), bienvenidas y manejo de errores.
-* `utils.py`: consulta cacheada del Gist, descarga de avatar y generación de tarjetas.
-* `logger.py`: configuración de logging.
+* `bot/settings.py`: configuración, rutas de recursos y constantes.
+* `bot/logger.py`: configuración de logging.
+* `bot/cache.py`: caché en memoria para cooldowns, updates duplicados y texto del evento.
+* `bot/utils.py`: consulta cacheada del Gist, descarga de avatar y generación de tarjetas.
+* `bot/handlers/`: comandos (`/start`, `/sorteo`, `/contribute`), bienvenidas, helpers compartidos y manejo de errores.
 * `bg.png`: marco base de la tarjeta.
 * `JetBrainsMono-Bold.ttf`: fuente de la tarjeta.
 * `requirements.txt`: dependencias de Python.
@@ -29,6 +32,7 @@ Bot de Telegram para la comunidad PuntoTech. Genera tarjetas de bienvenida con l
 
 * `BOT_TOKEN`: token obtenido en `@BotFather`.
 * `EVENT_GIST_URL`: enlace raw del Gist público sin hash de commit. Si queda vacío, el botón no se muestra.
+* `REPOS_JSON_URL`: enlace raw HTTPS a un archivo JSON con la lista de repositorios (`name`, `url`, `description`, `tags`). Si queda vacío, `/contribute` informa que no hay repos disponibles.
 
 ## Ejecución local
 

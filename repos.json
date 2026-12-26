@@ -1,0 +1,14 @@
+[
+  {
+    "name": "mi-cli",
+    "url": "https://github.com/usuario/mi-cli",
+    "description": "Utilidad de línea de comandos",
+    "tags": ["go", "good-first-issue"]
+  },
+  {
+    "name": "api-eventos",
+    "url": "https://codeberg.org/usuario/api-eventos",
+    "description": "API REST para la comunidad",
+    "tags": ["python"]
+  }
+]
